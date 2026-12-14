@@ -63,6 +63,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -326,6 +327,8 @@ private fun ForumItemContent(
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
             )
             AnimatedVisibility(visible = showAvatar) {
                 Spacer(modifier = Modifier.height(2.dp))
@@ -453,8 +456,15 @@ fun HomePage(
         prop1 = HomeUiState::error,
         initial = null
     )
+    val hasLoaded by viewModel.uiState.collectPartialAsState(
+        prop1 = HomeUiState::hasLoaded,
+        initial = false
+    )
     val isLoggedIn = remember(account) { account != null }
     val isEmpty by remember { derivedStateOf { forums.isEmpty() } }
+    val showEmptyState by remember {
+        derivedStateOf { isEmpty && (!isLoggedIn || hasLoaded) }
+    }
     val hasTopForum by remember { derivedStateOf { topForums.isNotEmpty() } }
     val showHistoryForum by remember { derivedStateOf { context.appPreferences.homePageShowHistoryForum && historyForums.isNotEmpty() } }
     var listSingle by remember { mutableStateOf(context.appPreferences.listSingle) }
@@ -531,7 +541,7 @@ fun HomePage(
                     navigator.navigate(SearchPageDestination)
                 }
                 StateScreen(
-                    isEmpty = isEmpty,
+                    isEmpty = showEmptyState,
                     isError = isError,
                     isLoading = isLoading,
                     modifier = Modifier
