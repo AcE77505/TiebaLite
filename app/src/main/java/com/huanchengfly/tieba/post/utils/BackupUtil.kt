@@ -308,7 +308,7 @@ object BackupUtil {
         BackupUserInfo(
             id = id.toString(),
             name = name.orEmpty(),
-            display_name = (nameShow ?: name).orEmpty(),
+            display_name = nameShow.takeIf { it.isNotBlank() } ?: name.orEmpty(),
             avatar_filename = avatarFilename(),
         )
 

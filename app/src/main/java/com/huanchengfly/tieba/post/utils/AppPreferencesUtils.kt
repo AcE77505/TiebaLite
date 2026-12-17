@@ -231,6 +231,78 @@ open class AppPreferencesUtils private constructor(ctx: Context) {
 
     var backupSaveVideos by DataStoreDelegates.boolean(defaultValue = false, key = "backup_save_videos")
 
+    // ── 整吧备份 ──────────────────────────────────────────────────────────
+    // 导出目录单独设置：SQLite 只能建在 app 私有目录，这里选的是「导出/带走」用的 SAF 目录。
+    var forumBackupPath by DataStoreDelegates.string(key = "forum_backup_path")
+
+    /** 是否使用当前登录账号抓取（false = 游客模式）。默认带登录参数。 */
+    var forumBackupUseLogin by DataStoreDelegates.boolean(
+        defaultValue = true,
+        key = "forum_backup_use_login",
+    )
+
+    /** 是否下载头像。默认关闭（头像体积小但数量多）。 */
+    var forumBackupWithAvatar by DataStoreDelegates.boolean(
+        defaultValue = false,
+        key = "forum_backup_with_avatar",
+    )
+
+    /**
+     * 是否跳过标题含「水经验」的帖子。默认跳过。
+     *
+     * 这类帖子纯刷经验、内容无价值，在水楼密集的吧占比可能很高。
+     * 配置面板每次备份前确认，记住上次选择。
+     */
+    var forumBackupSkipWaterExp by DataStoreDelegates.boolean(
+        defaultValue = true,
+        key = "forum_backup_skip_water_exp",
+    )
+
+    /** 是否跳过楼层过多的帖子。默认开启（水楼动辄上万层，极耗时间）。 */
+    var forumBackupSkipHuge by DataStoreDelegates.boolean(
+        defaultValue = true,
+        key = "forum_backup_skip_huge",
+    )
+
+    /** 楼层上限，超过则跳过。默认 500。 */
+    var forumBackupMaxFloors by DataStoreDelegates.int(
+        defaultValue = 500,
+        key = "forum_backup_max_floors",
+    )
+
+    /**
+     * 离线浏览时，对「没有备份头像」的备份不加载头像（避免联网）。
+     *
+     * 默认开启：既然备份里没存头像，离线浏览时再去网上拉既慢又违背「离线」预期。
+     */
+    var forumBackupOfflineSkipMissingAvatar by DataStoreDelegates.boolean(
+        defaultValue = true,
+        key = "forum_backup_offline_skip_missing_avatar",
+    )
+
+    /**
+     * 一轮突发内连续请求数，默认 10。
+     *
+     * 用 float 存储是为了复用 `SliderPref`（它只支持 float key）；
+     * 引擎侧取用时转成 Int。
+     */
+    var forumBackupBurstSize by DataStoreDelegates.float(
+        defaultValue = 10f,
+        key = "forum_backup_burst_size",
+    )
+
+    /** 冷却等待下限（秒），默认 1.0。 */
+    var forumBackupDelayMin by DataStoreDelegates.float(
+        defaultValue = 1.0f,
+        key = "forum_backup_delay_min",
+    )
+
+    /** 冷却等待上限（秒），默认 3.0。 */
+    var forumBackupDelayMax by DataStoreDelegates.float(
+        defaultValue = 3.0f,
+        key = "forum_backup_delay_max",
+    )
+
     private object DataStoreDelegates {
         fun int(
             defaultValue: Int = 0,

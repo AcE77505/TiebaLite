@@ -32,6 +32,7 @@ import com.huanchengfly.tieba.post.R
 import com.huanchengfly.tieba.post.dataStore
 import com.huanchengfly.tieba.post.ui.common.prefs.PrefsScreen
 import com.huanchengfly.tieba.post.ui.common.prefs.dependNot
+import com.huanchengfly.tieba.post.ui.common.prefs.widgets.DropDownPref
 import com.huanchengfly.tieba.post.ui.common.prefs.widgets.SwitchPref
 import com.huanchengfly.tieba.post.ui.common.prefs.widgets.TextPref
 import com.huanchengfly.tieba.post.ui.page.destinations.AboutPageDestination
@@ -42,6 +43,7 @@ import com.huanchengfly.tieba.post.ui.widgets.compose.LocalSnackbarHostState
 import com.huanchengfly.tieba.post.ui.widgets.compose.MyScaffold
 import com.huanchengfly.tieba.post.ui.widgets.compose.Sizes
 import com.huanchengfly.tieba.post.ui.widgets.compose.TitleCentredToolbar
+import com.huanchengfly.tieba.post.utils.ImageCacheConfig
 import com.huanchengfly.tieba.post.utils.ImageCacheUtil
 import com.huanchengfly.tieba.post.utils.appPreferences
 import com.ramcosta.composedestinations.annotation.Destination
@@ -75,6 +77,9 @@ fun MoreSettingsPage(
         val snackbarHostState = LocalSnackbarHostState.current
         val context = LocalContext.current
         var cacheSize by remember { mutableStateOf("0.0B") }
+        // 缓存上限存两份：界面选中状态在 DataStore，实际生效值在 SharedPreferences
+        // （createSketch 在启动期同步执行，读不了 DataStore）。
+        val currentCacheLimitMb = remember { ImageCacheConfig.getMaxSizeMb(context) }
         LaunchedEffect(Unit) {
             thread {
                 cacheSize = ImageCacheUtil.getCacheSize(context)
@@ -168,6 +173,32 @@ fun MoreSettingsPage(
                         }
                     },
                     summary = stringResource(id = R.string.tip_cache, cacheSize)
+                )
+            }
+            prefsItem {
+                DropDownPref(
+                    key = "image_cache_limit_mb",
+                    title = stringResource(id = R.string.title_image_cache_limit),
+                    summary = stringResource(id = R.string.sum_image_cache_limit),
+                    leadingIcon = {
+                        LeadingIcon {
+                            AvatarIcon(
+                                icon = Icons.Outlined.OfflineBolt,
+                                size = Sizes.Small,
+                                contentDescription = null,
+                            )
+                        }
+                    },
+                    // 界面用 DataStore 存选中项，实际生效值同步写进 SharedPreferences，
+                    // 因为 createSketch() 在 Application 启动期同步执行，读不了 DataStore。
+                    defaultValue = currentCacheLimitMb.toString(),
+                    useSelectedAsSummary = false,
+                    entries = ImageCacheConfig.OPTIONS_MB.associate {
+                        it.toString() to ImageCacheConfig.formatLabel(it)
+                    },
+                    onValueChange = { value ->
+                        value.toIntOrNull()?.let { ImageCacheConfig.setMaxSizeMb(context, it) }
+                    },
                 )
             }
             prefsItem {

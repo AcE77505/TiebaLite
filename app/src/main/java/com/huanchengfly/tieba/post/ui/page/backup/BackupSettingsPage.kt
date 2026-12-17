@@ -9,7 +9,10 @@ import androidx.compose.material.ExperimentalMaterialApi
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -73,6 +76,30 @@ fun BackupSettingsPage(
         }
     }
 
+    // 整吧备份的导出目录（单独设置）
+    var forumPath by remember {
+        mutableStateOf(context.appPreferences.forumBackupPath)
+    }
+    val forumPathSummary = remember(forumPath) {
+        if (forumPath.isNullOrEmpty()) null
+        else runCatching {
+            DocumentFile.fromTreeUri(context, Uri.parse(forumPath!!))?.name
+        }.getOrNull()
+    }
+    val forumDirPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            context.contentResolver.takePersistableUriPermission(
+                uri,
+                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            )
+            context.appPreferences.forumBackupPath = uri.toString()
+            forumPath = uri.toString()
+        }
+    }
+
     MyScaffold(
         backgroundColor = Color.Transparent,
         topBar = {
@@ -131,6 +158,60 @@ fun BackupSettingsPage(
                     },
                     title = stringResource(id = R.string.title_backup_save_videos),
                     summary = stringResource(id = R.string.summary_backup_save_videos),
+                )
+            }
+
+            // ── 整吧备份 ──────────────────────────────────────────────────
+            prefsItem {
+                TextPref(
+                    leadingIcon = {
+                        LeadingIcon {
+                            AvatarIcon(
+                                icon = Icons.Outlined.Folder,
+                                size = Sizes.Small,
+                                contentDescription = null,
+                            )
+                        }
+                    },
+                    enabled = true,
+                    title = stringResource(id = R.string.title_forum_backup_path),
+                    summary = forumPathSummary
+                        ?: stringResource(id = R.string.summary_forum_backup_path_not_set),
+                    onClick = { forumDirPickerLauncher.launch(null) },
+                )
+            }
+            prefsItem {
+                TextPref(
+                    leadingIcon = {
+                        LeadingIcon {
+                            AvatarIcon(
+                                icon = Icons.Outlined.Info,
+                                size = Sizes.Small,
+                                contentDescription = null,
+                            )
+                        }
+                    },
+                    enabled = false,
+                    darkenOnDisable = true,
+                    title = stringResource(id = R.string.summary_forum_backup_working_dir),
+                    summary = stringResource(id = R.string.msg_forum_backup_config_hint),
+                )
+            }
+            prefsItem {
+                SwitchPref(
+                    key = "forum_backup_offline_skip_missing_avatar",
+                    leadingIcon = {
+                        LeadingIcon {
+                            AvatarIcon(
+                                icon = Icons.Outlined.Person,
+                                size = Sizes.Small,
+                                contentDescription = null,
+                            )
+                        }
+                    },
+                    title = stringResource(id = R.string.title_forum_backup_skip_missing_avatar),
+                    defaultChecked = true,
+                    summary = stringResource(id = R.string.summary_forum_backup_skip_missing_avatar),
                 )
             }
         }

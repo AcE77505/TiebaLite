@@ -40,9 +40,12 @@ import androidx.compose.material.icons.rounded.PhotoSizeSelectActual
 import androidx.compose.material.icons.rounded.SwapCalls
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -1062,17 +1065,44 @@ fun VideoPlayer(
                 Log.i("VideoPlayer", "onFullScreenModeChanged $isFullScreen")
                 systemUIBarsTweaker.tweakStatusBarVisibility(!isFullScreen)
                 systemUIBarsTweaker.tweakNavigationBarVisibility(!isFullScreen)
-                if (isFullScreen) {
-                    context.findActivity()?.requestedOrientation =
-                        ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-                } else {
-                    context.findActivity()?.requestedOrientation =
-                        ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                }
+                // 屏幕方向不在这里设置：此刻拿不到视频宽高比，
+                // 统一交给下面的 LaunchedEffect 按画面比例决定。
             }
         }
     )
     val fullScreen by (videoPlayerController as DefaultVideoPlayerController).collect { isFullScreen }
+    val videoSize by videoPlayerController.collect { videoSize }
+
+    // 进入全屏前的方向，退出时原样恢复（用户可能本来就在横屏锁定状态）
+    var orientationBeforeFullScreen by remember { mutableStateOf<Int?>(null) }
+
+    /**
+     * 全屏时按画面宽高比决定方向。
+     *
+     * 原来一律 `SCREEN_ORIENTATION_LANDSCAPE`，竖版视频（抖音式 9:16）全屏会被强行转横屏，
+     * 画面缩成中间一小条。现在高 > 宽时保持竖屏。
+     *
+     * `videoSize` 默认值是 1920x1080，视频元数据未就绪时会走横屏分支——
+     * 与「用户主动点了全屏、预期看大片」的常规场景一致。
+     */
+    LaunchedEffect(fullScreen, videoSize) {
+        val activity = context.findActivity() ?: return@LaunchedEffect
+        if (fullScreen) {
+            if (orientationBeforeFullScreen == null) {
+                orientationBeforeFullScreen = activity.requestedOrientation
+            }
+            val (width, height) = videoSize
+            activity.requestedOrientation = if (width > 0f && height > width) {
+                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            }
+        } else if (orientationBeforeFullScreen != null) {
+            activity.requestedOrientation =
+                orientationBeforeFullScreen ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            orientationBeforeFullScreen = null
+        }
+    }
     val videoPlayerContent =
         movableContentOf { isFullScreen: Boolean, playerModifier: Modifier ->
             com.huanchengfly.tieba.post.ui.widgets.compose.video.VideoPlayer(

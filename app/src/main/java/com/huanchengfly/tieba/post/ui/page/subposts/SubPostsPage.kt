@@ -51,6 +51,7 @@ import com.huanchengfly.tieba.post.arch.collectPartialAsState
 import com.huanchengfly.tieba.post.arch.onEvent
 import com.huanchengfly.tieba.post.arch.pageViewModel
 import com.huanchengfly.tieba.post.arch.wrapImmutable
+import com.huanchengfly.tieba.post.toastShort
 import com.huanchengfly.tieba.post.ui.common.theme.compose.ExtendedTheme
 import com.huanchengfly.tieba.post.ui.common.theme.compose.threadBottomBar
 import com.huanchengfly.tieba.post.ui.page.LocalNavigator
@@ -86,6 +87,8 @@ import com.huanchengfly.tieba.post.utils.DateTimeUtils
 import com.huanchengfly.tieba.post.utils.StringUtil
 import com.huanchengfly.tieba.post.utils.TiebaUtil
 import com.huanchengfly.tieba.post.utils.appPreferences
+import com.huanchengfly.tieba.post.utils.isOwnPost
+import com.huanchengfly.tieba.post.toastShort
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import com.ramcosta.composedestinations.spec.DestinationStyleBottomSheet
@@ -158,6 +161,7 @@ internal fun SubPostsContent(
 ) {
     val navigator = LocalNavigator.current
     val account = LocalAccount.current
+    val context = LocalContext.current
 
     LazyLoad(key = viewModel, loaded = viewModel.initialized) {
         viewModel.send(
@@ -219,7 +223,15 @@ internal fun SubPostsContent(
 
     viewModel.onEvent<SubPostsUiEvent.ScrollToSubPosts> {
         delay(20)
-        lazyListState.scrollToItem(2 + subPosts.indexOfFirst { it.id == subPostId })
+        // indexOfFirst 在「从楼中楼直接进入」或数据尚未就绪时会返回 -1，
+        // 直接 +2 再 scrollToItem 会落到非法下标上崩溃。
+        val index = subPosts.indexOfFirst { it.id == subPostId }
+        if (index >= 0) lazyListState.scrollToItem(2 + index)
+    }
+
+    viewModel.onEvent<SubPostsUiEvent.PostDeleted> {
+        context.toastShort(R.string.toast_delete_success)
+        if (it.subPostId == null) onNavigateUp()
     }
 
     val confirmDeleteDialogState = rememberDialogState()
@@ -289,7 +301,11 @@ internal fun SubPostsContent(
 //    }
 
     fun showReplyDialog(args: ReplyArgs) {
-        currentReplyArgs = args
+        if (forumId <= 0 || postId <= 0 || args.forumName.isBlank()) {
+            context.toastShort("楼层信息未加载完整，请重新打开楼中楼后重试")
+            return
+        }
+        currentReplyArgs = args.copy(tbs = anti?.get { tbs })
         replyDialogState.show()
     }
 
@@ -438,7 +454,7 @@ internal fun SubPostsContent(
                                 PostCard(
                                     postHolder = it,
                                     contentRenders = postContentRenders,
-                                    canDelete = { it.author_id == account?.uid?.toLongOrNull() || it.author?.id == account?.uid?.toLongOrNull() || thread?.get { author?.id } ==  account?.uid?.toLongOrNull() },
+                                    canDelete = { isOwnPost(it.author_id, it.author?.id, account?.uid?.toLongOrNull()) || thread?.get { author?.id } == account?.uid?.toLongOrNull() },
                                         showSubPosts = false,
                                     onUserClick = {
                                         navigator.navigate(UserProfilePageDestination(it.id))
@@ -506,7 +522,7 @@ internal fun SubPostsContent(
                     ) { _, item ->
                         SubPostItem(
                             item = item,
-                            canDelete = { it.author_id == account?.uid?.toLongOrNull() || it.author?.id == account?.uid?.toLongOrNull() || thread?.get { author?.id } ==  account?.uid?.toLongOrNull() },
+                            canDelete = { isOwnPost(it.author_id, it.author?.id, account?.uid?.toLongOrNull()) || thread?.get { author?.id } == account?.uid?.toLongOrNull() },
                             threadAuthorId = thread?.get { author?.id },
                             onUserClick = {
                                 navigator.navigate(UserProfilePageDestination(it.id))

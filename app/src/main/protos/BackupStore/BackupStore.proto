@@ -1,0 +1,108 @@
+syntax = "proto3";
+
+package backup_store;
+
+option java_package = "com.huanchengfly.tieba.post.models.backup.store";
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 整吧备份的分片记录格式。
+//
+// 设计目标：只追加、可顺序写、能按 key 随机定位读，全程在 SAF 目录上完成，
+// 不依赖 SQLite（数 GB 单库 + WAL 在弱设备上是反模式，SAF 也不支持）。
+//
+// 文件布局（一份备份一个目录）：
+//   manifest.json          元信息（本文件不定义，用 Gson）
+//   index.bin              定长索引，每条 24 字节，见 BackupIndex
+//   threads.bin            定长列表索引，供离线吧页快速列出
+//   data-NNNNNNNN.bin      分片，每片约 200 帖（20–80MB）
+//   media/<hash>.<ext>     图片等媒体
+//
+// 分片内每条记录的物理格式（见 ShardWriter / ShardReader）：
+//   [4B magic=0x424B5031][4B payloadLength][4B crc32][payload...]
+// payload 即下文的 BackupThreadRecord 序列化结果。
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** 内容块：文本 / 图片 / 表情 / 链接 / 视频 / 语音。 */
+message BackupContent {
+  // 与贴吧 PbContent.type 对齐：0 文本、1 链接、2 表情、3/20 图片、5 视频、10 语音
+  int32 type = 1;
+  string text = 2;
+  // 图片/视频地址（原图优先）
+  string url = 3;
+  // 表情代码或音频 md5 等附加标识
+  string extra = 4;
+  // 图片尺寸，用于渲染时保持宽高比
+  int32 width = 5;
+  int32 height = 6;
+  // 原图地址与体积
+  string origin_url = 7;
+  int32 origin_size = 8;
+  // 图片 id（用于大图查看）
+  string pic_id = 9;
+  // 视频网页地址
+  string web_url = 10;
+  // 语音时长（毫秒）
+  int32 duration = 11;
+}
+
+/** 作者信息。头像不参与备份对比，但仍记录以便渲染。 */
+message BackupAuthor {
+  int64 id = 1;
+  string name = 2;
+  // 显示名（含昵称）
+  string display_name = 3;
+  string portrait = 4;
+}
+
+/** 楼中楼。 */
+message BackupReplyRecord {
+  int64 reply_id = 1;
+  int32 floor = 2;
+  // 发布时间（秒）
+  int64 time = 3;
+  BackupAuthor author = 4;
+  repeated BackupContent content = 5;
+  // 纯文本（用于搜索与对比，避免每次拼 content）
+  string text = 6;
+  int64 agree_num = 7;
+}
+
+/** 一个楼层（含它下面的楼中楼）。 */
+message BackupPostRecord {
+  int64 post_id = 1;
+  int32 floor = 2;
+  int64 time = 3;
+  BackupAuthor author = 4;
+  repeated BackupContent content = 5;
+  string text = 6;
+  int64 agree_num = 7;
+  repeated BackupReplyRecord replies = 8;
+  // 服务端给出的楼中楼总数，用于判断是否需要补抓
+  int32 reply_count = 9;
+}
+
+/**
+ * 一个帖子的完整记录，也是分片里的最小存储单元。
+ *
+ * 读取一帖 = 索引查 (shard, offset, length) → 读 length 字节 → 解析本消息。
+ */
+message BackupThreadRecord {
+  int64 thread_id = 1;
+  string title = 2;
+  BackupAuthor author = 3;
+  // 发帖时间与最后回复时间（秒）
+  int64 create_time = 4;
+  int64 last_reply_time = 5;
+  int32 reply_num = 6;
+  int32 view_num = 7;
+  bool is_good = 8;
+  bool is_top = 9;
+  // 楼层，含 1 楼
+  repeated BackupPostRecord posts = 10;
+
+  // ── 以下为本地元信息，服务端不提供 ──
+  // 抓取完成时间（秒）
+  int64 fetched_at = 11;
+  // 是否完整抓取（楼层、楼中楼、媒体都可能因中断而不全）
+  bool complete = 12;
+}

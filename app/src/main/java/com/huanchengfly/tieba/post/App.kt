@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.toArgb
 import com.github.gzuliyujiang.oaid.DeviceID
 import com.github.panpf.sketch.Sketch
 import com.github.panpf.sketch.SketchFactory
+import com.github.panpf.sketch.cache.internal.LruDiskCache
 import com.github.panpf.sketch.datasource.AssetDataSource
 import com.github.panpf.sketch.datasource.BasedFileDataSource
 import com.github.panpf.sketch.datasource.ByteArrayDataSource
@@ -47,6 +48,7 @@ import com.huanchengfly.tieba.post.utils.AppIconUtil
 import com.huanchengfly.tieba.post.utils.BlockManager
 import com.huanchengfly.tieba.post.utils.ClientUtils
 import com.huanchengfly.tieba.post.utils.EmoticonManager
+import com.huanchengfly.tieba.post.utils.ImageCacheConfig
 import com.huanchengfly.tieba.post.utils.SharedPreferencesUtil
 import com.huanchengfly.tieba.post.utils.ThemeUtil
 import com.huanchengfly.tieba.post.utils.Util
@@ -775,6 +777,19 @@ class App : Application(), SketchFactory {
 
     @SuppressLint("NewApi")
     override fun createSketch(): Sketch = Sketch.Builder(this).apply {
+        // 磁盘缓存上限：默认 256MB，可在设置页调整。此前未配置上限，
+        // Sketch 默认策略会让缓存随使用无限增长，表现为「流量跑得快、占用越来越大」。
+        val maxCacheMb = ImageCacheConfig.getMaxSizeMb(this@App)
+        downloadCache(
+            LruDiskCache.ForDownloadBuilder(this@App)
+                .maxSize(ImageCacheConfig.downloadCacheBytes(maxCacheMb))
+                .build()
+        )
+        resultCache(
+            LruDiskCache.ForResultBuilder(this@App)
+                .maxSize(ImageCacheConfig.resultCacheBytes(maxCacheMb))
+                .build()
+        )
         httpStack(OkHttpStack.Builder().apply {
             userAgent(System.getProperty("http.agent"))
         }.build())

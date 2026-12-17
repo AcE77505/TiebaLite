@@ -102,14 +102,15 @@ object StringUtil {
         color: Color = Color.Unspecified
     ): AnnotatedString {
         val showBoth = App.isInitialized && context.appPreferences.showBothUsernameAndNickname
+        val displayName = nickname?.takeIf { it.isNotBlank() }
         return buildAnnotatedString {
-            if (showBoth && !nickname.isNullOrBlank() && username != nickname && username.isNotBlank()) {
-                append(nickname)
+            if (showBoth && displayName != null && username != displayName && username.isNotBlank()) {
+                append(displayName)
                 withStyle(SpanStyle(color = color)) {
                     append("(${username})")
                 }
             } else {
-                append(nickname ?: username)
+                append(displayName ?: username)
             }
         }
     }

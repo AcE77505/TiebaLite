@@ -70,6 +70,21 @@
                 android:value="oksign" />
         </service>
 
+        <!--
+          整吧备份的前台服务：持有唤醒锁、常驻通知，避免后台被冻结。
+          specialUse 是当前唯一合适的分型（长时间后台抓取不属于 dataSync
+          的「上传下载」语义，也不属于 media 类）。
+        -->
+        <service
+            android:name=".services.ForumBackupService"
+            android:exported="false"
+            android:enabled="true"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="forum_backup" />
+        </service>
+
         <activity
             android:name=".activities.AppFontSizeActivity"
             android:configChanges="screenSize|screenLayout|orientation|smallestScreenSize|keyboardHidden"

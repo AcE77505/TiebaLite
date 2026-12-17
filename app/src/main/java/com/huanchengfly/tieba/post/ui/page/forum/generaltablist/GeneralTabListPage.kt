@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -72,12 +73,13 @@ fun GeneralTabListPage(
     forumName: String,
     navTabInfo: FrsTabInfo,
     viewModel: GeneralTabListViewModel = pageViewModel(),
+    // 由上层（ForumPage）传入并缓存，避免 pager 页面被回收重建后滚动位置丢失。
+    lazyListState: LazyListState = rememberLazyListState(),
 ) {
     val context = LocalContext.current
     val navigator = LocalNavigator.current
     val snackbarHostState = LocalSnackbarHostState.current
     val coroutineScope = rememberCoroutineScope()
-    val lazyListState = rememberLazyListState()
 
     LazyLoad(loaded = viewModel.initialized) {
         viewModel.send(

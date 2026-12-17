@@ -1155,7 +1155,9 @@ object MixedTiebaApiImpl : ITiebaApi {
                         net_error = 0,
                         pn = page,
                         q_type = 2,
-                        rn = 90,
+                        // rn 超过 60 时贴吧服务端会直接返回空列表（实测 rn=60/70/80/90 均为 0 条），
+                        // 这是深页列表变空、进而被误判成「翻到底」或「连续失败」的根因。
+                        rn = 30,
                         rn_need = 30,
                         scr_dip = App.ScreenInfo.DENSITY.toDouble(),
                         scr_h = getScreenHeight(),

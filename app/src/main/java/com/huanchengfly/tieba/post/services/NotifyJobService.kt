@@ -14,6 +14,7 @@ import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.huanchengfly.tieba.post.R
+import com.huanchengfly.tieba.post.MainActivityV2
 import com.huanchengfly.tieba.post.api.TiebaApi
 import com.huanchengfly.tieba.post.api.models.MsgBean
 import com.huanchengfly.tieba.post.pendingIntentFlagImmutable
@@ -78,7 +79,7 @@ class NotifyJobService : JobService() {
                             ID_REPLY,
                             CHANNEL_REPLY,
                             CHANNEL_REPLY_NAME,
-                            Intent(ACTION_VIEW, Uri.parse("tblite://notifications/0"))
+                            notificationIntent(0)
                         )
                     }
                     if ("0" != msgBean.message?.atMe) {
@@ -100,7 +101,7 @@ class NotifyJobService : JobService() {
                             ID_AT,
                             CHANNEL_AT,
                             CHANNEL_AT_NAME,
-                            Intent(ACTION_VIEW, Uri.parse("tblite://notifications/1"))
+                            notificationIntent(1)
                         )
                     }
                     sendBroadcast(
@@ -138,7 +139,7 @@ class NotifyJobService : JobService() {
             .setContentIntent(
                 PendingIntent.getActivity(
                     this,
-                    0,
+                    id,
                     intent,
                     pendingIntentFlagImmutable()
                 )
@@ -147,6 +148,23 @@ class NotifyJobService : JobService() {
             .build()
         notificationManager!!.notify(id, notification)
     }
+
+    /**
+     * 构造通知点击用的 Intent。
+     *
+     * 原来直接用 `Intent(ACTION_VIEW, uri)` 这种**隐式** intent，系统会按 intent-filter
+     * 解析目标。应用进程被回收后，隐式 intent 容易走到「先启动 Launcher 别名、再拉起主界面」
+     * 的路径，表现为「点通知像重新打开一遍 App」，还伴随冷启动的加载。
+     *
+     * 改为显式指定 [MainActivityV2]，配合清单里的 `launchMode="singleTask"`，
+     * 进程存活时直接复用已有任务栈并触发 `onNewIntent`；进程已死时才冷启动一次。
+     */
+    private fun notificationIntent(tab: Int): Intent =
+        Intent(this, MainActivityV2::class.java).apply {
+            action = ACTION_VIEW
+            data = Uri.parse("tblite://notifications/$tab")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
 
     companion object {
         val TAG = NotifyJobService::class.java.simpleName

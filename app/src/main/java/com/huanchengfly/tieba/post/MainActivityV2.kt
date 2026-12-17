@@ -78,9 +78,11 @@ import com.huanchengfly.tieba.post.components.ClipBoardForumLink
 import com.huanchengfly.tieba.post.components.ClipBoardLink
 import com.huanchengfly.tieba.post.components.ClipBoardLinkDetector
 import com.huanchengfly.tieba.post.components.ClipBoardThreadLink
+import com.huanchengfly.tieba.post.services.ForumBackupService
 import com.huanchengfly.tieba.post.services.NotifyJobService
 import com.huanchengfly.tieba.post.ui.common.theme.compose.ExtendedTheme
 import com.huanchengfly.tieba.post.ui.page.NavGraphs
+import com.huanchengfly.tieba.post.ui.page.destinations.BackupManagePageDestination
 import com.huanchengfly.tieba.post.ui.page.destinations.ForumPageDestination
 import com.huanchengfly.tieba.post.ui.page.destinations.ThreadPageDestination
 import com.huanchengfly.tieba.post.ui.utils.DevicePosture
@@ -104,6 +106,7 @@ import com.huanchengfly.tieba.post.utils.ThemeUtil
 import com.huanchengfly.tieba.post.utils.TiebaUtil
 import com.huanchengfly.tieba.post.utils.compose.LaunchActivityForResult
 import com.huanchengfly.tieba.post.utils.compose.LaunchActivityRequest
+import com.huanchengfly.tieba.post.utils.forumbackup.ForumBackupManager
 import com.huanchengfly.tieba.post.utils.isIgnoringBatteryOptimizations
 import com.huanchengfly.tieba.post.utils.newIntentFilter
 import com.huanchengfly.tieba.post.utils.registerPickMediasLauncher
@@ -232,6 +235,7 @@ class MainActivityV2 : BaseComposeActivity() {
     }
 
     private fun checkIntent(intent: Intent): Boolean {
+        if (handleBackupProgressIntent(intent)) return true
         return if (intent.data?.scheme == "com.baidu.tieba" && intent.data?.host == "unidispatch") {
             val uri = intent.data!!
             when (uri.path.orEmpty().lowercase()) {
@@ -263,6 +267,37 @@ class MainActivityV2 : BaseComposeActivity() {
         } else {
             false
         }
+    }
+
+    /**
+     * 处理「点备份通知 → 重新打开进度窗口」。
+     *
+     * 行为：
+     * - 该备份的进度窗口正开着 → **忽略**（用户只是想把应用调回前台）
+     * - 没开着 → 记下请求并导航到备份管理页，由它消费请求弹窗
+     *
+     * 进程刚被系统杀掉时走的也是这条路：Activity 冷启动带着这个 intent，
+     * `onCreate` 里调 [checkIntent]，此时导航控制器尚未就绪，
+     * 由 [navigate] 负责等它初始化完成。
+     */
+    private fun handleBackupProgressIntent(intent: Intent): Boolean {
+        if (intent.action != ForumBackupService.ACTION_OPEN_PROGRESS) return false
+        val backupId = intent.getLongExtra(ForumBackupService.EXTRA_BACKUP_ID, 0L)
+        if (backupId == 0L) return true
+        val needNavigate = ForumBackupManager.requestOpenProgress(backupId)
+        if (needNavigate) {
+            val nav = myNavController
+            if (nav != null) {
+                // launchSingleTop：已经在备份管理页时不再叠一层，
+                // 只让它消费「打开进度窗口」的请求。
+                nav.navigate(BackupManagePageDestination.route) { launchSingleTop = true }
+            } else {
+                // 冷启动：导航控制器还没建好，交给 navigate 等待初始化
+                navigate(BackupManagePageDestination)
+            }
+        }
+        // 无论是否导航都算处理掉了，不能再落到深链分支
+        return true
     }
 
     override fun onNewIntent(intent: Intent) {

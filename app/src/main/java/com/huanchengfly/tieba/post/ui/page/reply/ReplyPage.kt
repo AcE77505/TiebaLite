@@ -121,6 +121,7 @@ import com.huanchengfly.tieba.post.utils.StringUtil
 import com.huanchengfly.tieba.post.utils.appPreferences
 import com.huanchengfly.tieba.post.utils.hideKeyboard
 import com.huanchengfly.tieba.post.utils.showKeyboard
+import com.huanchengfly.tieba.post.utils.validateReplyTarget
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import com.ramcosta.composedestinations.spec.DestinationStyleBottomSheet
@@ -205,7 +206,18 @@ internal fun ReplyPageContent(
     }
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
-    val curTbs = remember(tbs) { tbs ?: AccountUtil.getAccountInfo { this.tbs }.orEmpty() }
+    val account = AccountUtil.LocalAccount.current
+    // 帖子页的 anti.tbs 可能为空字符串或已过期；空串必须回退到账号里的 tbs，
+    // 否则会带着空 tbs 发请求，服务端静默失败。切号后也要重新取值，所以把 account 作为 key。
+    val curTbs = remember(tbs, account?.uid) {
+        tbs?.takeIf { it.isNotBlank() }
+            ?: account?.tbs?.takeIf { it.isNotBlank() }
+            ?: AccountUtil.getAccountInfo { this.tbs }.orEmpty()
+    }
+
+    // 发送中（含 tbs 刷新阶段）：用于防重复点击、驱动进度圈。
+    // tbs 过期时服务端会静默丢弃回复，所以每次提交前都要先重取（见 submitReply）。
+    var preparingSend by remember { mutableStateOf(false) }
 
     val isUploading by viewModel.uiState.collectPartialAsState(
         prop1 = ReplyUiState::isUploading,
@@ -215,7 +227,7 @@ internal fun ReplyPageContent(
         prop1 = ReplyUiState::isSending,
         initial = false
     )
-    val isReplying by remember { derivedStateOf { isUploading || isSending } }
+    val isReplying by remember { derivedStateOf { isUploading || isSending || preparingSend } }
     val replySuccess by viewModel.uiState.collectPartialAsState(
         prop1 = ReplyUiState::replySuccess,
         initial = false
@@ -318,6 +330,36 @@ internal fun ReplyPageContent(
     }
 
     var waitUploadSuccessToSend by remember { mutableStateOf(false) }
+
+    /**
+     * 统一发送入口：提交前先重取 tbs。
+     *
+     * 帖子页 `anti.tbs` 带下来的 tbs 可能已过期，而 tbs 过期时服务端不会返回错误，
+     * 只是静默丢弃这次回复（表现为「提示成功但没发出去」）。
+     * 刷新失败时回退到原有 tbs，不让网络问题阻塞发帖。
+     */
+    fun submitReply(content: String) {
+        if (preparingSend) return
+        preparingSend = true
+        coroutineScope.launch {
+            val freshTbs = AccountUtil.refreshTbs()
+            preparingSend = false
+            viewModel.send(
+                ReplyUiIntent.Send(
+                    content = content,
+                    forumId = forumId,
+                    forumName = forumName,
+                    threadId = threadId,
+                    tbs = freshTbs ?: curTbs,
+                    title = threadTitle.takeIf { isTopicThread },
+                    postId = postId,
+                    subPostId = subPostId,
+                    replyUserId = replyUserId
+                )
+            )
+        }
+    }
+
     viewModel.onEvent<ReplyUiEvent.UploadSuccess> {
         if (waitUploadSuccessToSend) {
             waitUploadSuccessToSend = false
@@ -325,19 +367,7 @@ internal fun ReplyPageContent(
                 .joinToString("\n") { image ->
                     "#(pic,${image.picId ?: 0},${image.picInfo?.originPic?.width ?: 0},${image.picInfo?.originPic?.height ?: 0})"
                 }
-            viewModel.send(
-                ReplyUiIntent.Send(
-                    "${getText()}\n$imageContent",
-                    forumId,
-                    forumName,
-                    threadId,
-                    curTbs,
-                    title = threadTitle.takeIf { isTopicThread },
-                    postId,
-                    subPostId,
-                    replyUserId,
-                )
-            )
+            submitReply("${getText()}\n$imageContent")
         }
     }
 
@@ -656,19 +686,18 @@ internal fun ReplyPageContent(
                             "回复 #(reply, ${replyUserPortrait}, ${replyUserName}) :${getText()}"
                         }
                         if (selectedImageList.isEmpty()) {
-                            viewModel.send(
-                                ReplyUiIntent.Send(
-                                    content = replyContent,
-                                    forumId = forumId,
-                                    forumName = forumName,
-                                    threadId = threadId,
-                                    tbs = curTbs,
-                                    title = threadTitle.takeIf { isTopicThread },
-                                    postId = postId,
-                                    subPostId = subPostId,
-                                    replyUserId = replyUserId
-                                )
-                            )
+                            // 发送前校验目标 ID，避免把 0 当合法 ID 发出去后「提示成功但没发出去」。
+                            // 发主题帖时 threadId 本就是 0，不能按回复规则校验。
+                            val targetError = if (!isTopicThread) {
+                                runCatching {
+                                    validateReplyTarget(forumId, forumName, threadId, postId, subPostId)
+                                }.exceptionOrNull()
+                            } else null
+                            if (targetError != null) {
+                                context.toastShort(targetError.message.orEmpty())
+                                return@IconButton
+                            }
+                            submitReply(replyContent)
                         } else {
                             waitUploadSuccessToSend = true
                             viewModel.send(

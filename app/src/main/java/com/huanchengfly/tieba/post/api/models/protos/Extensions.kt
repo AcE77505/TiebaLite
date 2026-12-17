@@ -424,5 +424,8 @@ fun SubPostList.getContentText(threadAuthorId: Long? = null): AnnotatedString {
 
     val contentStrings = content.renders.map { it.toAnnotationString() }
 
-    return userNameString + contentStrings.reduce { acc, annotatedString -> acc + annotatedString }
+    // 用 fold 而不是 reduce：`reduce` 在列表为空时会抛 UnsupportedOperationException。
+    // 离线备份里存在「内容块全被过滤掉」的回复（类型未知、只有审核占位等），
+    // 一旦走进 reduce 就会在渲染期崩溃。
+    return contentStrings.fold(userNameString) { acc, annotatedString -> acc + annotatedString }
 }

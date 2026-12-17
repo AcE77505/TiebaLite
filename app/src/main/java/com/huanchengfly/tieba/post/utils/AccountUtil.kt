@@ -22,6 +22,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapConcat
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -106,6 +107,15 @@ object AccountUtil {
     fun getAccountInfoByBduss(bduss: String): Account {
         return runBlocking(Dispatchers.IO) { DatabaseUtil.getAccountByBduss(bduss) } ?: Account()
     }
+
+    /**
+     * 供「失败请求导出」做字节级脱敏时读取当前凭证。
+     *
+     * 与 [getLoginInfo] 等价，但单独开一个名字明确的方法，
+     * 让调用点一眼看出这是**为了抹掉**这些值，而不是拿它们去发请求。
+     */
+    @JvmStatic
+    fun getLoginInfoForCapture(): Account? = currentAccount
 
     @JvmStatic
     fun isLoggedIn(): Boolean {
@@ -241,6 +251,36 @@ object AccountUtil {
             .filter { it.size > 1 }
             .associate { it.first() to it.drop(1).joinToString("=") }
     }
+
+    /**
+     * 提交前重取 tbs。
+     *
+     * 帖子页（`anti.tbs`）带下来的 tbs 可能已经过期。tbs 过期时服务端不会报错，
+     * 而是**静默丢弃**这次回复——用户看到「发送成功」但帖子实际没发出去，
+     * 也就是酷安反馈里的「发一条删一条 / 提示成功但没发出去」。
+     *
+     * 这里主动调一次 `/c/s/login` 拿最新 tbs 并落盘。
+     *
+     * @return 刷新成功返回新 tbs；未登录、请求失败或返回空值时返回 null，
+     * 调用方应回退到原有 tbs 继续发送，不要让刷新失败阻塞回帖。
+     */
+    suspend fun refreshTbs(): String? = runCatching {
+        val account = getLoginInfo() ?: return@runCatching null
+        if (account.bduss.isBlank()) return@runCatching null
+
+        val loginBean = TiebaApi.getInstance()
+            .loginFlow(account.bduss, account.sToken)
+            .firstOrNull() ?: return@runCatching null
+
+        val newTbs = loginBean.anti.tbs
+        if (newTbs.isBlank()) return@runCatching null
+
+        val updated = account.copy(tbs = newTbs)
+        DatabaseUtil.updateAccount(updated)
+        // 用新实例替换，确保 @Stable 的 Account 能触发 Compose 重组
+        mutableCurrentAccountState.value = updated
+        newTbs
+    }.getOrNull()
 
     @JvmStatic
     fun updateLoginInfo(cookie: String): Boolean {

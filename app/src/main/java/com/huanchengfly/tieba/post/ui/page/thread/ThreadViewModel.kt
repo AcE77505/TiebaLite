@@ -1198,12 +1198,15 @@ sealed interface ThreadPartialChange : PartialChange<ThreadUiState> {
 
     sealed class DeletePost : ThreadPartialChange {
         override fun reduce(oldState: ThreadUiState): ThreadUiState = when (this) {
-            is Success -> {
-                val deletedPostIndex = oldState.data.indexOfFirst { it.post.get { id } == postId }
-                oldState.copy(
-                    data = oldState.data.removeAt(deletedPostIndex),
-                )
-            }
+            is Success -> oldState.copy(
+                // 用 filterNot 而不是 removeAt(indexOfFirst)：重复删除或页码变化后
+                // indexOfFirst 会返回 -1，removeAt(-1) 直接崩溃。
+                data = oldState.data.filterNot { it.post.get { id } == postId }
+                    .toImmutableList(),
+                // latestPosts 里也可能有被删掉的楼层，不同步会留下幽灵条目。
+                latestPosts = oldState.latestPosts.filterNot { it.post.get { id } == postId }
+                    .toImmutableList(),
+            )
 
             is Failure -> oldState
         }

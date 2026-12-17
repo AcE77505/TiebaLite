@@ -29,6 +29,7 @@ import com.huanchengfly.tieba.post.api.retrofit.interfaces.NewTiebaApi
 import com.huanchengfly.tieba.post.api.retrofit.interfaces.OfficialProtobufTiebaApi
 import com.huanchengfly.tieba.post.api.retrofit.interfaces.OfficialTiebaApi
 import com.huanchengfly.tieba.post.api.retrofit.interfaces.SofireApi
+import com.huanchengfly.tieba.post.api.retrofit.interceptors.FailureCaptureInterceptor
 import com.huanchengfly.tieba.post.api.retrofit.interfaces.WebTiebaApi
 import com.huanchengfly.tieba.post.toJson
 import com.huanchengfly.tieba.post.utils.AccountUtil
@@ -401,6 +402,9 @@ object RetrofitTiebaApi {
             readTimeout(READ_TIMEOUT, TimeUnit.SECONDS)
             connectTimeout(CONNECT_TIMEOUT, TimeUnit.SECONDS)
             writeTimeout(WRITE_TIMEOUT, TimeUnit.SECONDS)
+            // 必须最外层：Cookie / 签名 / 公共参数都是后面这些拦截器补的，
+            // 放在最前面才能录到「真正发出去」的请求与未经转换的原始响应。
+            addInterceptor(FailureCaptureInterceptor)
             interceptors.forEach {
                 addInterceptor(it)
             }
@@ -427,6 +431,8 @@ object RetrofitTiebaApi {
             readTimeout(READ_TIMEOUT, TimeUnit.SECONDS)
             connectTimeout(CONNECT_TIMEOUT, TimeUnit.SECONDS)
             writeTimeout(WRITE_TIMEOUT, TimeUnit.SECONDS)
+            // 见 createJsonApi 里的说明：录制必须挂在最外层
+            addInterceptor(FailureCaptureInterceptor)
             interceptors.forEach {
                 addInterceptor(it)
             }
